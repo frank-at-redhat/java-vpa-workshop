@@ -146,6 +146,10 @@ on a default `resizePolicy` for the deployment template.
 `maxAllowed` values you'd set there; raise quota or lower `maxAllowed` so
 they agree.
 * [Both] Agree on the alerts above and who gets paged.
+* [Platform] Turn the defaults table into build gates, so a service that
+breaks them fails its pull request.
+xref:module-06-build-gates.adoc[Module 6] has working policies and a
+GitHub Actions workflow to start from.
 
 == Clean Up
 

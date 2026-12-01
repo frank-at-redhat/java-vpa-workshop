@@ -11,3 +11,5 @@
 **** xref:java-vpa:module-04-in-place-resize.adoc[In-Place Resize]
 *** Module 5: Wrap-Up
 **** xref:java-vpa:module-05-wrap-up.adoc[Wrap-Up and Platform Defaults]
+*** Module 6: Build Gates
+**** xref:java-vpa:module-06-build-gates.adoc[Build Gates]

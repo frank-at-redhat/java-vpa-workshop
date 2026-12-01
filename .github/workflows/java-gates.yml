@@ -1,0 +1,66 @@
+name: Test the Java build gates
+# Module 6 ships two conftest policies and a set of passing and failing
+# examples. This proves, on a real runner, that the good examples pass,
+# the bad ones fail, and the workshop's own Deployment gets through.
+on:
+  pull_request:
+    paths:
+      - "downloads/gate-*.rego"
+      - "downloads/*.Containerfile"
+      - "downloads/*deployment.yaml"
+      - ".github/workflows/java-gates.yml"
+  push:
+    branches: [main]
+    paths:
+      - "downloads/gate-*.rego"
+      - "downloads/*.Containerfile"
+      - "downloads/*deployment.yaml"
+      - ".github/workflows/java-gates.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CONFTEST: 0.71.1
+  RELEASES: https://github.com/open-policy-agent/conftest/releases/download
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: downloads
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install conftest
+        run: |
+          FILE="conftest_${CONFTEST}_Linux_x86_64.tar.gz"
+          curl -sSL "$RELEASES/v$CONFTEST/$FILE" \
+            | sudo tar -xz -C /usr/local/bin conftest
+          conftest --version
+
+      - name: Good examples pass with no warnings
+        run: |
+          conftest test --parser dockerfile --fail-on-warn \
+            --policy gate-containerfile.rego good.Containerfile
+          conftest test --fail-on-warn \
+            --policy gate-deployment.rego good-deployment.yaml
+
+      - name: The workshop's own Deployment passes
+        run: |
+          conftest test --policy gate-deployment.rego \
+            --output github deployment.yaml
+
+      - name: Bad examples fail
+        run: |
+          if conftest test --parser dockerfile \
+            --policy gate-containerfile.rego bad.Containerfile; then
+            echo "::error::bad.Containerfile passed the gate"; exit 1
+          fi
+          if conftest test \
+            --policy gate-deployment.rego bad-deployment.yaml; then
+            echo "::error::bad-deployment.yaml passed the gate"; exit 1
+          fi
+          echo "Both bad examples were rejected, as they should be."

@@ -58,6 +58,11 @@ be scraped and queried from the console.
 |`jq`
 |Any recent
 |Reading VPA status and pod resource output
+
+|`conftest`
+|0.71 or later
+|Module 6 only. Install it with a package manager (Homebrew has it) or take
+the binary for your platform from the project's releases page on GitHub.
 |===
 
 == Attendee Accounts, Projects and Roles

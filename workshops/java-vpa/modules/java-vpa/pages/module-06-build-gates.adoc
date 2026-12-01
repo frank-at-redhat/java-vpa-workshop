@@ -1,0 +1,327 @@
+= Build Gates
+
+Module 5 ended with a table of defaults.
+A table is advice; this module turns it into a gate, so a Java service that
+breaks the defaults fails its build instead of being found in production.
+The gates are two policy files, checked with `conftest`, and a GitHub
+Actions workflow that runs them before the image is built.
+
+This module sits outside the two-hour agenda.
+It needs no cluster: everything runs on your workstation.
+
+.Exercises on this page
+* <<exercise-1>>
+* <<exercise-2>>
+* <<exercise-3>>
+
+== What the gates check
+
+Every rule traces back to something you watched in Modules 1 to 4.
+A *fail* stops the build. A *warning* is printed and lets it through.
+
+.The Containerfile gate
+[cols="3,1,3",options="header"]
+|===
+|Rule |Result |Why
+
+|`ENV` sets `JAVA_OPTS`, `JAVA_TOOL_OPTIONS` or another JVM options
+variable in the final stage
+|Fail
+|Sizing baked into the image can't follow the container limit, and the
+OpenTelemetry Operator's `JAVA_TOOL_OPTIONS` replaces it (Module 2).
+
+|`ENTRYPOINT` or `CMD` carries `-Xmx`, `-Xms`, `-javaagent` or another
+sizing flag
+|Fail
+|The same problem, hidden one level deeper: nobody reading the Deployment
+can see it (Module 1, Exercise 2).
+
+|`ENTRYPOINT` or `CMD` starts `java` in shell form
+|Fail
+|A shell becomes PID 1 and the JVM never gets `SIGTERM`, so every rollout
+and every VPA restart ends in `SIGKILL` after the grace period.
+
+|`FROM` uses `latest` or no tag
+|Warning
+|A new JDK under the same tag can change the default collector and heap
+sizing between two builds of the same commit.
+
+|`FROM` is a JDK 8 or 11 image
+|Warning
+|Container and cgroup v2 awareness depend on the update level there.
+|===
+
+.The manifest gate
+[cols="3,1,3",options="header"]
+|===
+|Rule |Result |Why
+
+|No memory request, or no memory limit
+|Fail
+|The JVM sizes its heap from the limit; the scheduler and VPA work from the
+request.
+
+|No CPU request
+|Fail
+|VPA has nothing to compare its recommendation against.
+
+|`-XX:MaxRAMPercentage` is not set
+|Fail
+|Without it the heap is a quarter of the limit, and the rest of the
+container is paid for and unused.
+
+|`-Xmx`, `-Xms` or `-XX:MaxHeapSize` is set
+|Fail
+|A fixed heap ignores the limit and overrides `MaxRAMPercentage`: the
+OOMKill from Module 1.
+
+|`MaxRAMPercentage` is above 85
+|Fail
+|No room left for metaspace, threads, code cache and the agent.
+
+|Memory request and limit differ
+|Warning
+|Memory isn't compressible (Module 5).
+
+|`-XX:+ExitOnOutOfMemoryError` is not set
+|Warning
+|A JVM that survives an `OutOfMemoryError` is usually hung.
+
+|No `resizePolicy` for memory
+|Warning
+|The default lets an in-place resize raise the limit without growing the
+heap (Module 4, Exercise 3).
+
+|CPU limit under 2, or memory limit under 1792 Mi
+|Warning
+|Below either line the JVM picks the single-threaded Serial collector at
+startup, as the VPA Watch page showed.
+|===
+
+[NOTE]
+====
+The manifest gate treats every container in a workload as a JVM.
+Excuse sidecars by name with an annotation on the workload, as the comment
+at the top of the policy file shows.
+When the JVM options come from a ConfigMap or a Secret the gate can't read
+them, so it skips the flag rules for that container and still checks its
+resources.
+====
+
+[#exercise-1]
+== Exercise 1: Gate a Containerfile
+
+The policy files and the examples are in this workshop's `downloads/`
+folder. Work from a folder that has them.
+
+. Check that `conftest` is installed:
++
+[source,bash,role=execute]
+----
+conftest --version
+----
++
+It prints a version, 0.71 or later.
+If it doesn't, install it as the
+xref:setup-requirements.adoc[Setup Requirements] describe.
+
+. Read the failing example:
++
+[source,dockerfile]
+----
+include::example$bad.Containerfile[]
+----
+
+. Run the gate on it. A Containerfile has no extension to recognize, so
+name the parser:
++
+[source,bash,role=execute]
+----
+conftest test --parser dockerfile \
+  --policy gate-containerfile.rego \
+  bad.Containerfile
+----
++
+[source,text]
+----
+WARN - bad.Containerfile - main - FROM ...openjdk-21-runtime:latest
+  is not pinned to a version. ...
+FAIL - bad.Containerfile - main - ENTRYPOINT hard-codes -Xms. ...
+FAIL - bad.Containerfile - main - ENTRYPOINT is in shell form, ...
+FAIL - bad.Containerfile - main - ENV JAVA_OPTS="-Xmx2g -XX:+UseG1GC"
+  sets JVM options in the image. ...
+
+5 tests, 1 passed, 1 warning, 3 failures, 0 exceptions
+----
++
+Each message says what to do instead, because the person reading it is a
+developer whose build just went red, not the person who wrote the policy.
+
+. Check the exit code, which is what a pipeline acts on:
++
+[source,bash,role=execute]
+----
+echo $?
+----
++
+It prints `1`.
+
+. Run the gate on the fixed version:
++
+[source,dockerfile]
+----
+include::example$good.Containerfile[]
+----
++
+[source,bash,role=execute]
+----
+conftest test --parser dockerfile \
+  --policy gate-containerfile.rego \
+  good.Containerfile
+----
++
+`5 tests, 5 passed`, and the exit code is `0`.
+The build stage still sets `MAVEN_OPTS` with a fixed heap: the gate only
+looks at the final stage, the one that becomes the image.
+
+.The policy: gate-containerfile.rego
+[%collapsible]
+====
+[source,rego]
+----
+include::example$gate-containerfile.rego[]
+----
+====
+
+[#exercise-2]
+== Exercise 2: Gate the manifests
+
+. Run the manifest gate on a Deployment with the problems this workshop
+started with:
++
+[source,yaml]
+----
+include::example$bad-deployment.yaml[]
+----
++
+[source,bash,role=execute]
+----
+conftest test \
+  --policy gate-deployment.rego \
+  bad-deployment.yaml
+----
++
+`9 tests, 2 passed, 2 warnings, 5 failures`: no memory request, no memory
+limit, no `MaxRAMPercentage`, and one failure each for `-Xmx2g` and
+`-Xms2g`.
+
+. Run it on the fixed version:
++
+[source,yaml]
+----
+include::example$good-deployment.yaml[]
+----
++
+[source,bash,role=execute]
+----
+conftest test \
+  --policy gate-deployment.rego \
+  good-deployment.yaml
+----
++
+`9 tests, 9 passed`, with no warnings.
+
+. Now gate the Deployment you used all through this workshop:
++
+[source,bash,role=execute]
+----
+conftest test \
+  --policy gate-deployment.rego \
+  deployment.yaml
+----
++
+It passes, with three warnings: memory request below the limit, no
+`resizePolicy` for memory, and limits small enough for the Serial
+collector.
+Each one is something the workshop set up on purpose and then showed you
+the cost of.
+
+. Warnings are how a gate is introduced without stopping every team on day
+one. When the estate is clean, make them count:
++
+[source,bash,role=execute]
+----
+conftest test --fail-on-warn \
+  --policy gate-deployment.rego \
+  deployment.yaml
+----
++
+The same three findings, and now the exit code is `1`.
+
+.The policy: gate-deployment.rego
+[%collapsible]
+====
+[source,rego]
+----
+include::example$gate-deployment.rego[]
+----
+====
+
+[TIP]
+====
+Gate what will be applied, not what is in the repository.
+For Helm or Kustomize, render first and pipe the result in; `conftest`
+reads standard input when the file name is a single dash.
+====
+
+[#exercise-3]
+== Exercise 3: Put the gates in the pipeline
+
+. Read the workflow. Two things make it a gate and not a report: the
+`build` job `needs` the `gates` job, and the repository's branch
+protection requires `gates` to pass before a pull request can merge:
++
+[source,yaml]
+----
+include::example$java-gates-workflow.yml[]
+----
+
+. On a runner, the `github` output format turns each finding into an
+annotation on the line of the pull request that caused it.
+See what the runner sees:
++
+[source,bash,role=execute]
+----
+conftest test --output github \
+  --policy gate-deployment.rego \
+  bad-deployment.yaml
+----
++
+Each failure is a line starting `::error file=bad-deployment.yaml`, and
+each warning one starting `::warning`.
+GitHub Actions reads those lines from the log.
+
+. This workshop's own repository runs the same gates on these example
+files on every change to them: the good examples must pass, the bad ones
+must fail.
+Open the repository's *Actions* tab and look at the latest *Test the Java
+build gates* run.
+It is green, and the *Bad examples fail* step shows the same failures you
+produced in Exercises 1 and 2.
+
+== Where a build gate stops
+
+A build gate checks what is in the repository.
+It doesn't see a Deployment edited on the cluster, a Helm value overridden
+at install time, or a workload from a team that never adopted the
+workflow.
+Pair it with an admission-time check for the rules that must hold
+everywhere: a `ValidatingAdmissionPolicy` for the two or three hard rules
+(memory limit present, no fixed heap), or the deploy-time policies in Red
+Hat Advanced Cluster Security.
+The build gate gives developers the fast, explained failure; the admission
+check is the backstop.
+
+== Clean Up
+
+Nothing to clean up: this module created nothing on the cluster.

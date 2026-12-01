@@ -1,0 +1,57 @@
+# Java container build gates for an application repository.
+# Save as .github/workflows/java-gates.yml, with the two policy files in
+# policy/, the Containerfile at the root and the manifests in k8s/.
+name: Java container gates
+
+on:
+  pull_request:
+    paths: [Containerfile, "k8s/**", "policy/**"]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  CONFTEST: 0.71.1
+  RELEASES: https://github.com/open-policy-agent/conftest/releases/download
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install conftest
+        run: |
+          FILE="conftest_${CONFTEST}_Linux_x86_64.tar.gz"
+          curl -sSL "$RELEASES/v$CONFTEST/$FILE" \
+            | sudo tar -xz -C /usr/local/bin conftest
+
+      # --output github turns each failure into an annotation on the
+      # pull request, on the file that caused it.
+      - name: Containerfile gate
+        run: |
+          conftest test --parser dockerfile \
+            --policy policy/gate-containerfile.rego \
+            --output github Containerfile
+
+      # For Helm or Kustomize, gate what will be applied:
+      #   kustomize build k8s/ | conftest test --policy ... -
+      # Run this step even when the one before failed, so a pull request
+      # shows every problem at once.
+      - name: Manifest gate
+        if: always()
+        run: |
+          conftest test \
+            --policy policy/gate-deployment.rego \
+            --output github k8s/
+
+  # The image is only built when the gates pass.
+  build:
+    needs: gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the image
+        run: podman build -f Containerfile -t app:${{ github.sha }} .

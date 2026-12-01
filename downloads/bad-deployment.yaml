@@ -1,0 +1,29 @@
+# A Deployment that fails the gate: no memory sizing, a fixed heap in
+# JAVA_OPTS, and nothing telling the JVM to follow the container limit.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+  labels:
+    app: orders
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: orders
+  template:
+    metadata:
+      labels:
+        app: orders
+    spec:
+      containers:
+        - name: orders
+          image: quay.io/example/orders:1.4.2
+          env:
+            - name: JAVA_OPTS
+              value: "-Xmx2g -Xms2g"
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 250m

@@ -43,6 +43,11 @@ JVM metrics.
 |15 min
 |===
 
+xref:module-06-build-gates.adoc[Module 6] is a follow-on outside the two
+hours, about 30 minutes and with no cluster needed: it turns the Module 5
+defaults into build gates that fail a Java container build in GitHub
+Actions.
+
 == Modules
 
 . xref:module-01-jvm-in-containers.adoc[The JVM in a Container]: memory, CPU,
@@ -55,3 +60,6 @@ update modes, and reading a recommendation in `Off` mode.
 resize policies, and why a running JVM doesn't grow its heap.
 . xref:module-05-wrap-up.adoc[Wrap-Up and Platform Defaults]: which mode for
 which workload, and the defaults to standardize on.
+. xref:module-06-build-gates.adoc[Build Gates]: policy checks on the
+Containerfile and the manifests that fail a build which breaks those
+defaults, with a GitHub Actions workflow to run them.

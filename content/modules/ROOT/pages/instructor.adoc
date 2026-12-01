@@ -92,6 +92,17 @@ Module 4, Exercise 4 drives the resize by hand with the `resize` subresource
 for that reason; use the same trick anywhere the updater is slower than the
 room.
 
+=== Module 6 is a follow-on
+
+xref:java-vpa:module-06-build-gates.adoc[Build Gates] is outside the
+two-hour agenda and needs no cluster, only `conftest` on a workstation.
+Run it as a second session with the application teams, or leave it as
+self-paced follow-up; about 30 minutes either way.
+If you have ten minutes left at the end of Module 5, Exercise 2's third
+step is the one to demo: the gate run against the workshop's own
+Deployment, where each of the three warnings is something the room has
+just watched happen.
+
 === Put VPA Watch on the projector
 
 Module 3 has attendees deploy a small live page in their own project (VPA

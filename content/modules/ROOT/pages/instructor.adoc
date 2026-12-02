@@ -103,6 +103,22 @@ step is the one to demo: the gate run against the workshop's own
 Deployment, where each of the three warnings is something the room has
 just watched happen.
 
+=== Module 7 needs Gatekeeper, and the facilitator's hands
+
+xref:java-vpa:module-07-admission-control.adoc[Admission Control] is the
+second follow-on, about 20 minutes, and the natural second half of a
+session that starts with Module 6.
+Install the Gatekeeper Operator beforehand (the setup page has the
+steps), and plan to run the template, constraint and
+`enforcementAction` steps yourself: they are cluster-scoped.
+Attendees create their own `java-vpa-gate-<name>` project and run
+everything else.
+Leave a minute after Exercise 1's Deployment for the audit to run before
+reading the violations, and remember the constraint is shared: when you
+switch it to `deny`, it denies for the whole room at once.
+Exercise 3 is the one that lands: the exact command that caused the
+`OOMKilled` pod in Module 1 is refused at the cluster.
+
 === Put VPA Watch on the projector
 
 Module 3 has attendees deploy a small live page in their own project (VPA

@@ -1,0 +1,312 @@
+= Admission Control
+
+The build gates in Module 6 check what is in a repository.
+This module puts the same rules on the cluster, where they also catch
+what never went through a pipeline: a Deployment edited in place, a value
+overridden at install time, a team that skipped the workflow.
+The tool is Gatekeeper, installed by the Gatekeeper Operator, and the
+policy language is the one you already read in Module 6.
+
+Like Module 6, this module sits outside the two-hour agenda; allow about
+20 minutes.
+The policy objects are cluster-scoped, so the steps that create or change
+them need `cluster-admin`.
+In a shared session the facilitator runs those and everyone runs the rest
+in a project of their own.
+
+.Exercises on this page
+* <<exercise-1>>
+* <<exercise-2>>
+* <<exercise-3>>
+
+== Build gate or admission control
+
+Both, because each sees something the other can't.
+
+[cols="1,2,2",options="header"]
+|===
+| |Build gate (Module 6) |Admission control (this module)
+
+|Runs
+|On a pull request, before the image exists
+|On every create and update the API server receives
+
+|Sees
+|The Containerfile and the manifests in the repository
+|The object as it is about to be stored, whoever sent it
+
+|Misses
+|Anything changed after the merge, and anyone not using the workflow
+|What is inside the image: an `ENTRYPOINT` that starts `java` with
+`-Xmx` is invisible here
+
+|Tells
+|The developer, on the line of the pull request
+|Whoever ran the command, at the moment they ran it
+
+|Rolls out by
+|Warnings first, then `--fail-on-warn`
+|`dryrun` first, then `warn`, then `deny`
+|===
+
+== What the constraint enforces
+
+Gatekeeper splits a policy in two.
+A `ConstraintTemplate` holds the rules; a constraint of the kind the
+template defines says where they apply and how strictly.
+The template here carries the Module 6 rules that are worth refusing a
+workload for:
+
+* A JVM container has a memory request and a memory limit.
+* It doesn't fix the heap with `-Xmx`, `-Xms` or `-XX:MaxHeapSize`.
+* It sets `-XX:MaxRAMPercentage`, at 85 or below.
+
+The softer Module 6 findings (request equal to limit, `resizePolicy`, the
+Serial collector) stay in the build gate, where a warning reaches the
+developer with time to act on it.
+
+[NOTE]
+====
+An admission policy can't open the image, so it has to recognize a JVM
+from the pod spec: a container whose command runs `java`, or that sets
+`JAVA_TOOL_OPTIONS` or another JVM options variable.
+An image that starts `java` from its `ENTRYPOINT` and sets nothing in the
+pod spec passes unnoticed.
+For a namespace that only runs Java, the constraint has a parameter that
+treats every container as a JVM.
+Options that arrive from a ConfigMap or a Secret can't be read either;
+those containers are still checked for memory and a fixed heap.
+====
+
+.The template: gatekeeper-template.yaml
+[%collapsible]
+====
+[source,yaml]
+----
+include::example$gatekeeper-template.yaml[]
+----
+====
+
+[#exercise-1]
+== Exercise 1: Install the policy without enforcing it
+
+The files are in this workshop's `downloads/` folder.
+
+. Check that Gatekeeper is running:
++
+[source,bash,role=execute]
+----
+oc get pods --namespace openshift-gatekeeper-system
+----
++
+The audit pod and the controller manager pods show `Running`.
+If the namespace is empty, the
+xref:setup-requirements.adoc[Setup Requirements] have the two install
+steps.
+
+. Create the template, and wait for Gatekeeper to turn it into a new
+kind:
++
+[source,bash,role=execute]
+----
+oc apply -f gatekeeper-template.yaml
+----
++
+[source,bash,role=execute]
+----
+oc wait --for condition=established --timeout=60s \
+  crd/javacontainerdefaults.constraints.gatekeeper.sh
+----
+
+. Read the constraint. It applies to the workload kinds in every project
+whose name starts with `java-vpa`, and it starts in `dryrun`:
++
+[source,yaml]
+----
+include::example$gatekeeper-constraint.yaml[]
+----
++
+[source,bash,role=execute]
+----
+oc apply -f gatekeeper-constraint.yaml
+----
+
+. Create a project for this module. In a shared session, add your name
+to keep it unique; the prefix is what the constraint matches:
++
+[source,bash,role=execute]
+----
+oc new-project java-vpa-gate
+----
+
+. Create the failing Deployment from Module 6:
++
+[source,bash,role=execute]
+----
+oc apply -f bad-deployment.yaml
+----
++
+It is created: `dryrun` admits everything.
+Its image is a placeholder, so scale it to zero; admission only cares
+about the object:
++
+[source,bash,role=execute]
+----
+oc scale deployment/orders --replicas=0
+----
+
+. Gatekeeper audits what is already on the cluster about once a minute.
+Wait a minute, then list what it found:
++
+[source,bash,role=execute]
+----
+oc get javacontainerdefaults java-container-defaults -o json \
+  | jq -r '.status.violations[] | "\(.namespace)/\(.name): \(.message)"'
+----
++
+Five lines for `orders`: no memory request, no memory limit, no
+`MaxRAMPercentage`, and one each for `-Xmx2g` and `-Xms2g`.
+They are the same five findings the build gate printed.
++
+This is the report to take to application teams before anything is
+enforced: every workload that would be refused, with the reason, and
+nothing broken yet.
+
+[#exercise-2]
+== Exercise 2: Warn, then deny
+
+. Remove the Deployment so the next steps create it again:
++
+[source,bash,role=execute]
+----
+oc delete deployment/orders
+----
+
+. Turn the constraint up one step, to `warn`:
++
+[source,bash,role=execute]
+----
+oc patch javacontainerdefaults java-container-defaults \
+  --type merge \
+  --patch '{"spec":{"enforcementAction":"warn"}}'
+----
+
+. Send the Deployment again. A server-side dry run goes through admission
+and stores nothing, which makes it the way to try a policy:
++
+[source,bash,role=execute]
+----
+oc apply --dry-run=server -f bad-deployment.yaml
+----
++
+The five findings come back as warnings, each prefixed with the
+constraint's name, and the last line still says the Deployment would
+have been created.
+
+. Turn it up to `deny`:
++
+[source,bash,role=execute]
+----
+oc patch javacontainerdefaults java-container-defaults \
+  --type merge \
+  --patch '{"spec":{"enforcementAction":"deny"}}'
+----
++
+[source,bash,role=execute]
+----
+oc apply --dry-run=server -f bad-deployment.yaml
+----
++
+This time the API server answers with an error: the admission webhook
+denied the request, followed by the same five findings.
+
+. The fixed Deployment is unaffected:
++
+[source,bash,role=execute]
+----
+oc apply --dry-run=server -f good-deployment.yaml
+----
++
+It reports the Deployment as created, with no warnings.
+
+[#exercise-3]
+== Exercise 3: The Module 1 mistake, stopped at the cluster
+
+. Deploy the workshop's sample app. Its Deployment follows the defaults,
+so it is admitted:
++
+[source,bash,role=execute]
+----
+oc create configmap load-src --from-file=Load.java
+----
++
+[source,bash,role=execute]
+----
+oc apply -f deployment.yaml
+----
+
+. Now repeat what Module 1, Exercise 2 did to break it: replace the JVM
+options with a fixed heap.
+No pipeline sees this command; it goes straight to the cluster:
++
+[source,bash,role=execute]
+----
+oc set env deploy/load \
+  JAVA_TOOL_OPTIONS="-Xmx1g -XX:+ExitOnOutOfMemoryError"
+----
++
+The update is refused, with two findings: the container fixes the heap
+with `-Xmx1g`, and it no longer sets `MaxRAMPercentage`.
+
+. Check that the Deployment is unchanged:
++
+[source,bash,role=execute]
+----
+oc set env deploy/load --list
+----
++
+`JAVA_TOOL_OPTIONS` still carries `-XX:MaxRAMPercentage=75.0`.
+In Module 1 this change went through and ended in an `OOMKilled` pod;
+here it never reaches the pod.
+
+== What to know before enforcing this for real
+
+* *Roll it out the way the exercises did.* `dryrun` for a week, read the
+audit, fix or exempt what it finds, then `warn`, then `deny`.
+A constraint's `match` can also widen namespace by namespace.
+* *It gates the workload, not the pod.* The constraint matches
+Deployments and the other workload kinds, so the changes other
+controllers make to pods are untouched: the VPA resizing a pod, and the
+OpenTelemetry Operator appending its agent to `JAVA_TOOL_OPTIONS`, both
+still work under `deny`.
+* *Decide what happens when Gatekeeper is down.* The Operator's default
+lets requests through if the webhook can't be reached, which keeps
+deployments flowing and makes the policy advisory during an outage.
+The `Gatekeeper` resource can set the webhook to fail closed instead;
+then Gatekeeper's availability is part of every deployment.
+* *Test the policy like code.* Gatekeeper's `gator` command evaluates a
+template and a constraint against manifests with no cluster.
+This workshop's repository does that on every change, next to the
+Module 6 gates: see the *Test the Java build gates* workflow.
+
+== Clean Up
+
+Delete the project:
+
+[source,bash,role=execute]
+----
+oc delete project java-vpa-gate
+----
+
+Remove the policy, with `cluster-admin`. Delete the constraint before the
+template that defines its kind:
+
+[source,bash,role=execute]
+----
+oc delete -f gatekeeper-constraint.yaml
+----
+
+[source,bash,role=execute]
+----
+oc delete -f gatekeeper-template.yaml
+----

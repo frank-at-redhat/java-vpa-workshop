@@ -1,13 +1,15 @@
 name: Test the Java build gates
 # Module 6 ships two conftest policies and a set of passing and failing
-# examples. This proves, on a real runner, that the good examples pass,
-# the bad ones fail, and the workshop's own Deployment gets through.
+# examples, and Module 7 a Gatekeeper constraint with the same rules.
+# This proves, on a real runner, that the good examples pass, the bad
+# ones fail, and the workshop's own Deployment gets through both.
 on:
   pull_request:
     paths:
       - "downloads/gate-*.rego"
       - "downloads/*.Containerfile"
       - "downloads/*deployment.yaml"
+      - "downloads/gatekeeper-*.yaml"
       - ".github/workflows/java-gates.yml"
   push:
     branches: [main]
@@ -15,6 +17,7 @@ on:
       - "downloads/gate-*.rego"
       - "downloads/*.Containerfile"
       - "downloads/*deployment.yaml"
+      - "downloads/gatekeeper-*.yaml"
       - ".github/workflows/java-gates.yml"
   workflow_dispatch:
 
@@ -64,3 +67,49 @@ jobs:
             echo "::error::bad-deployment.yaml passed the gate"; exit 1
           fi
           echo "Both bad examples were rejected, as they should be."
+
+  # Module 7's Gatekeeper constraint, checked offline with gator: the
+  # same objects, the same verdicts, before the policy reaches a cluster.
+  admission:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: downloads
+    env:
+      GATOR: 3.23.1
+      GK: https://github.com/open-policy-agent/gatekeeper/releases/download
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install gator
+        run: |
+          curl -sSL "$GK/v$GATOR/gator-v$GATOR-linux-amd64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin gator
+          gator --version
+
+      # The constraint only matches java-vpa* namespaces and ships in
+      # dryrun, so give each object a namespace and test it as deny.
+      - name: Prepare the objects
+        run: |
+          mkdir /tmp/gk
+          sed 's/enforcementAction: dryrun/enforcementAction: deny/' \
+            gatekeeper-constraint.yaml > /tmp/gk/constraint.yaml
+          for f in deployment good-deployment bad-deployment vpa-watch; do
+            sed 's/^metadata:/metadata:\n  namespace: java-vpa-ci/' \
+              $f.yaml > /tmp/gk/$f.yaml
+          done
+
+      - name: Good objects are admitted
+        run: |
+          for f in deployment good-deployment vpa-watch; do
+            gator test -f gatekeeper-template.yaml \
+              -f /tmp/gk/constraint.yaml -f /tmp/gk/$f.yaml
+          done
+
+      - name: The bad Deployment is denied
+        run: |
+          if gator test -f gatekeeper-template.yaml \
+            -f /tmp/gk/constraint.yaml -f /tmp/gk/bad-deployment.yaml; then
+            echo "::error::bad-deployment.yaml was admitted"; exit 1
+          fi
+          echo "bad-deployment.yaml was denied, as it should be."

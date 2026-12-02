@@ -43,10 +43,12 @@ JVM metrics.
 |15 min
 |===
 
-xref:module-06-build-gates.adoc[Module 6] is a follow-on outside the two
-hours, about 30 minutes and with no cluster needed: it turns the Module 5
-defaults into build gates that fail a Java container build in GitHub
-Actions.
+Two follow-on modules sit outside the two hours.
+xref:module-06-build-gates.adoc[Module 6], about 30 minutes and with no
+cluster needed, turns the Module 5 defaults into build gates that fail a
+Java container build in GitHub Actions.
+xref:module-07-admission-control.adoc[Module 7], about 20 minutes, puts
+the same rules on the cluster as a Gatekeeper constraint.
 
 == Modules
 
@@ -63,3 +65,6 @@ which workload, and the defaults to standardize on.
 . xref:module-06-build-gates.adoc[Build Gates]: policy checks on the
 Containerfile and the manifests that fail a build which breaks those
 defaults, with a GitHub Actions workflow to run them.
+. xref:module-07-admission-control.adoc[Admission Control]: the same rules
+as a Gatekeeper constraint, taken from `dryrun` to `deny`, for everything
+that reaches the cluster without passing a build gate.

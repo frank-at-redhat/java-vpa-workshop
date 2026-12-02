@@ -316,9 +316,11 @@ It doesn't see a Deployment edited on the cluster, a Helm value overridden
 at install time, or a workload from a team that never adopted the
 workflow.
 Pair it with an admission-time check for the rules that must hold
-everywhere: a `ValidatingAdmissionPolicy` for the two or three hard rules
-(memory limit present, no fixed heap), or the deploy-time policies in Red
-Hat Advanced Cluster Security.
+everywhere.
+xref:module-07-admission-control.adoc[Module 7] does that with the
+Gatekeeper Operator and the same rules; a `ValidatingAdmissionPolicy` or
+the deploy-time policies in Red Hat Advanced Cluster Security are other
+ways to the same end.
 The build gate gives developers the fast, explained failure; the admission
 check is the backstop.
 

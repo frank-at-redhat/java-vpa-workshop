@@ -1,0 +1,20 @@
+# Applies the template to the workload kinds in the workshop projects.
+# enforcementAction is the dial: dryrun records violations and admits
+# everything, warn admits with a warning, deny rejects.
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: JavaContainerDefaults
+metadata:
+  name: java-container-defaults
+spec:
+  enforcementAction: dryrun
+  match:
+    kinds:
+      - apiGroups: ["apps"]
+        kinds: ["Deployment", "StatefulSet", "DaemonSet"]
+      - apiGroups: ["batch"]
+        kinds: ["Job", "CronJob"]
+    # A trailing * matches by prefix: every attendee project.
+    namespaces: ["java-vpa*"]
+  parameters:
+    maxRAMPercentageCeiling: 85
+    exemptContainers: []

@@ -1,0 +1,167 @@
+# Admission-time version of the Module 6 manifest gate, for Gatekeeper.
+# It carries the rules that must hold on the cluster no matter how a
+# workload got there: memory request and limit, no fixed heap, and a heap
+# that follows the container limit.
+#
+# A container is treated as a JVM when its command runs java or it sets a
+# JVM options variable. An image that starts java from its ENTRYPOINT and
+# sets nothing in the pod spec can't be recognized here: that case
+# belongs to the build gate, which can read the Containerfile. In a
+# namespace that only runs Java, set everyContainerIsJvm in the
+# constraint to close the gap.
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: javacontainerdefaults
+spec:
+  crd:
+    spec:
+      names:
+        kind: JavaContainerDefaults
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            maxRAMPercentageCeiling:
+              description: Highest MaxRAMPercentage a JVM may set.
+              type: number
+            everyContainerIsJvm:
+              description: Treat every container as a JVM.
+              type: boolean
+            exemptContainers:
+              description: Container names the rules don't apply to.
+              type: array
+              items:
+                type: string
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package javacontainerdefaults
+
+        jvm_option_vars := {
+          "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS",
+          "JAVA_OPTS", "JAVA_OPTS_APPEND", "JAVA_OPTIONS", "JAVA_ARGS",
+        }
+
+        fixed_heap_flags := {
+          "-Xmx", "-Xms", "-XX:MaxHeapSize", "-XX:MaxRAM=",
+        }
+
+        obj := input.review.object
+
+        pod_spec = spec {
+          obj.kind == "Pod"
+          spec := obj.spec
+        }
+
+        pod_spec = spec {
+          obj.kind == "CronJob"
+          spec := obj.spec.jobTemplate.spec.template.spec
+        }
+
+        pod_spec = spec {
+          not obj.kind == "Pod"
+          not obj.kind == "CronJob"
+          spec := obj.spec.template.spec
+        }
+
+        exempt(name) {
+          input.parameters.exemptContainers[_] == name
+        }
+
+        is_jvm(c) {
+          input.parameters.everyContainerIsJvm == true
+        }
+
+        is_jvm(c) {
+          jvm_option_vars[c.env[_].name]
+        }
+
+        is_jvm(c) {
+          regex.match(`(^|/)java$`, c.command[0])
+        }
+
+        jvms[c] {
+          c := pod_spec.containers[_]
+          not exempt(c.name)
+          is_jvm(c)
+        }
+
+        # Everything the JVM is started with that this policy can read.
+        jvm_text(c) = text {
+          opts := [v |
+            e := c.env[_]
+            jvm_option_vars[e.name]
+            v := e.value
+          ]
+          cmd := array.concat(
+            object.get(c, "command", []), object.get(c, "args", []),
+          )
+          text := concat(" ", array.concat(opts, cmd))
+        }
+
+        # Options that come from a ConfigMap or Secret can't be read.
+        opaque(c) {
+          e := c.env[_]
+          jvm_option_vars[e.name]
+          e.valueFrom
+        }
+
+        opaque(c) {
+          count(object.get(c, "envFrom", [])) > 0
+        }
+
+        ceiling = n {
+          n := input.parameters.maxRAMPercentageCeiling
+        }
+
+        ceiling = 85 {
+          not input.parameters.maxRAMPercentageCeiling
+        }
+
+        violation[{"msg": msg}] {
+          c := jvms[_]
+          kind := ["requests", "limits"][_]
+          not c.resources[kind].memory
+          msg := sprintf(concat(" ", [
+            "container %v has no memory %v.",
+            "The JVM sizes its heap from the memory limit, and the",
+            "scheduler and VPA work from the request: set both.",
+          ]), [c.name, kind])
+        }
+
+        violation[{"msg": msg}] {
+          c := jvms[_]
+          word := split(jvm_text(c), " ")[_]
+          startswith(word, fixed_heap_flags[_])
+          msg := sprintf(concat(" ", [
+            "container %v fixes the heap with %v.",
+            "A fixed heap ignores the container limit and overrides",
+            "MaxRAMPercentage: remove it.",
+          ]), [c.name, word])
+        }
+
+        violation[{"msg": msg}] {
+          c := jvms[_]
+          not opaque(c)
+          not contains(jvm_text(c), "-XX:MaxRAMPercentage=")
+          msg := sprintf(concat(" ", [
+            "container %v does not set -XX:MaxRAMPercentage.",
+            "Add it to JAVA_TOOL_OPTIONS in env (75.0 is a sound",
+            "default) so the heap follows the container limit.",
+          ]), [c.name])
+        }
+
+        violation[{"msg": msg}] {
+          c := jvms[_]
+          m := regex.find_all_string_submatch_n(
+            `-XX:MaxRAMPercentage=([0-9.]+)`, jvm_text(c), 1,
+          )
+          pct := to_number(m[0][1])
+          pct > ceiling
+          msg := sprintf(concat(" ", [
+            "container %v sets MaxRAMPercentage=%v, above the ceiling",
+            "of %v. That leaves too little of the limit for metaspace,",
+            "threads, code cache and agents.",
+          ]), [c.name, pct, ceiling])
+        }

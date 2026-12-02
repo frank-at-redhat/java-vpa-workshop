@@ -13,3 +13,5 @@
 **** xref:java-vpa:module-05-wrap-up.adoc[Wrap-Up and Platform Defaults]
 *** Module 6: Build Gates
 **** xref:java-vpa:module-06-build-gates.adoc[Build Gates]
+*** Module 7: Admission Control
+**** xref:java-vpa:module-07-admission-control.adoc[Admission Control]

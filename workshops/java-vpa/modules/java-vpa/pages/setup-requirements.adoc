@@ -42,6 +42,11 @@ be scraped and queried from the console.
 |User workload monitoring (`enableUserWorkload: true`)
 |The facilitator, before the workshop
 |Modules 2 to 4
+
+|Gatekeeper Operator
+|The facilitator, before Module 7
+|Module 7 only. Red Hat's documentation ties it to a Red Hat Advanced
+Cluster Management or OpenShift Platform Plus subscription.
 |===
 
 == Attendee Workstation
@@ -193,6 +198,32 @@ oc adm policy add-role-to-user monitoring-edit $ATTENDEE \
 ----
 oc adm policy add-cluster-role-to-user cluster-monitoring-view $ATTENDEE
 ----
+
+. For Module 7 only, install Gatekeeper.
+Install the Gatekeeper Operator from OperatorHub with its defaults, then
+create the `Gatekeeper` resource that starts it:
++
+[source,yaml]
+----
+include::example$gatekeeper.yaml[]
+----
++
+[source,bash,role=execute]
+----
+oc apply -f gatekeeper.yaml
+----
++
+The audit and controller manager pods start in
+`openshift-gatekeeper-system`.
+Module 7's first exercise checks for them.
++
+[NOTE]
+====
+Gatekeeper's webhook sees requests in every namespace it isn't told to
+skip, so install it on a cluster you can afford to experiment on.
+The module's constraint only matches projects named `java-vpa*` and
+starts in `dryrun`, so nothing outside the workshop is refused.
+====
 
 == Verification Checklist
 

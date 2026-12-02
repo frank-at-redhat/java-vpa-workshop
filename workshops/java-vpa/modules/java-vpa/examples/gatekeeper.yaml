@@ -1,0 +1,10 @@
+# Starts Gatekeeper once the Gatekeeper Operator is installed. The
+# resource is cluster-scoped and must be named gatekeeper.
+# This workshop only validates, so the mutating webhook stays off.
+apiVersion: operator.gatekeeper.sh/v1alpha1
+kind: Gatekeeper
+metadata:
+  name: gatekeeper
+spec:
+  validatingWebhook: Enabled
+  mutatingWebhook: Disabled

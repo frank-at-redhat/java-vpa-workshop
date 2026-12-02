@@ -150,6 +150,10 @@ they agree.
 breaks them fails its pull request.
 xref:module-06-build-gates.adoc[Module 6] has working policies and a
 GitHub Actions workflow to start from.
+* [Platform] Back the gates with admission control for the rules that
+must hold everywhere, starting in `dryrun`.
+xref:module-07-admission-control.adoc[Module 7] has the Gatekeeper
+constraint.
 
 == Clean Up
 

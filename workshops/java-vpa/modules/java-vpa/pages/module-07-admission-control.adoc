@@ -99,7 +99,8 @@ The files are in this workshop's `downloads/` folder.
 oc get pods --namespace openshift-gatekeeper-system
 ----
 +
-The audit pod and the controller manager pods show `Running`.
+One `gatekeeper-audit` pod and three `gatekeeper-controller-manager` pods
+show `Running`.
 If the namespace is empty, the
 xref:setup-requirements.adoc[Setup Requirements] have the two install
 steps.
@@ -164,9 +165,19 @@ oc get javacontainerdefaults java-container-defaults -o json \
   | jq -r '.status.violations[] | "\(.namespace)/\(.name): \(.message)"'
 ----
 +
-Five lines for `orders`: no memory request, no memory limit, no
-`MaxRAMPercentage`, and one each for `-Xmx2g` and `-Xms2g`.
+[source,text]
+----
+java-vpa-gate/orders: container orders has no memory requests. ...
+java-vpa-gate/orders: container orders has no memory limits. ...
+java-vpa-gate/orders: container orders fixes the heap with -Xmx2g. ...
+java-vpa-gate/orders: container orders fixes the heap with -Xms2g. ...
+java-vpa-gate/orders: container orders does not set
+  -XX:MaxRAMPercentage. ...
+----
++
 They are the same five findings the build gate printed.
+If the command prints nothing, the audit hasn't run yet; give it another
+half minute.
 +
 This is the report to take to application teams before anything is
 enforced: every workload that would be refused, with the reason, and
@@ -199,6 +210,21 @@ and stores nothing, which makes it the way to try a policy:
 oc apply --dry-run=server -f bad-deployment.yaml
 ----
 +
+[source,text]
+----
+Warning: [java-container-defaults] container orders does not set
+  -XX:MaxRAMPercentage. ...
+Warning: [java-container-defaults] container orders fixes the heap
+  with -Xms2g. ...
+Warning: [java-container-defaults] container orders fixes the heap
+  with -Xmx2g. ...
+Warning: [java-container-defaults] container orders has no memory
+  limits. ...
+Warning: [java-container-defaults] container orders has no memory
+  requests. ...
+deployment.apps/orders created (server dry run)
+----
++
 The five findings come back as warnings, each prefixed with the
 constraint's name, and the last line still says the Deployment would
 have been created.
@@ -217,8 +243,17 @@ oc patch javacontainerdefaults java-container-defaults \
 oc apply --dry-run=server -f bad-deployment.yaml
 ----
 +
-This time the API server answers with an error: the admission webhook
-denied the request, followed by the same five findings.
+[source,text]
+----
+Error from server (Forbidden): error when creating
+  "bad-deployment.yaml": admission webhook "validation.gatekeeper.sh"
+  denied the request: [java-container-defaults] container orders does
+  not set -XX:MaxRAMPercentage. ...
+[java-container-defaults] container orders fixes the heap with -Xms2g.
+  ...
+----
++
+The same five findings, and this time the request is refused.
 
 . The fixed Deployment is unaffected:
 +
@@ -227,7 +262,8 @@ denied the request, followed by the same five findings.
 oc apply --dry-run=server -f good-deployment.yaml
 ----
 +
-It reports the Deployment as created, with no warnings.
+It prints `deployment.apps/orders created (server dry run)`, with no
+warnings.
 
 [#exercise-3]
 == Exercise 3: The Module 1 mistake, stopped at the cluster
@@ -255,6 +291,16 @@ oc set env deploy/load \
   JAVA_TOOL_OPTIONS="-Xmx1g -XX:+ExitOnOutOfMemoryError"
 ----
 +
+[source,text]
+----
+error: failed to set env: admission webhook "validation.gatekeeper.sh"
+  denied the request: [java-container-defaults] container load does
+  not set -XX:MaxRAMPercentage. ...
+[java-container-defaults] container load fixes the heap with -Xmx1g.
+  A fixed heap ignores the container limit and overrides
+  MaxRAMPercentage: remove it.
+----
++
 The update is refused, with two findings: the container fixes the heap
 with `-Xmx1g`, and it no longer sets `MaxRAMPercentage`.
 
@@ -263,6 +309,12 @@ with `-Xmx1g`, and it no longer sets `MaxRAMPercentage`.
 [source,bash,role=execute]
 ----
 oc set env deploy/load --list
+----
++
+[source,text]
+----
+# deployments/load, container load
+JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError
 ----
 +
 `JAVA_TOOL_OPTIONS` still carries `-XX:MaxRAMPercentage=75.0`.

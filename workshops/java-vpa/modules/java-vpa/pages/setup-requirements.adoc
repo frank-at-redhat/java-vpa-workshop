@@ -200,8 +200,9 @@ oc adm policy add-cluster-role-to-user cluster-monitoring-view $ATTENDEE
 ----
 
 . For Module 7 only, install Gatekeeper.
-Install the Gatekeeper Operator from OperatorHub with its defaults, then
-create the `Gatekeeper` resource that starts it:
+Install the Gatekeeper Operator from OperatorHub with its defaults (the
+`stable` channel, all namespaces), then create the `Gatekeeper` resource
+that starts it:
 +
 [source,yaml]
 ----
@@ -213,9 +214,10 @@ include::example$gatekeeper.yaml[]
 oc apply -f gatekeeper.yaml
 ----
 +
-The audit and controller manager pods start in
-`openshift-gatekeeper-system`.
+One audit pod and three controller manager pods start in
+`openshift-gatekeeper-system` within a minute.
 Module 7's first exercise checks for them.
+The module was validated with Gatekeeper Operator 3.21.
 +
 [NOTE]
 ====

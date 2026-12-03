@@ -18,11 +18,14 @@ On a cluster that can reach ghcr.io, you need only the chart; on a disconnected 
 |A pod with the command-line tools the exercises use, as xref:cli-tools.adoc[Shared CLI tools] describes.
 
 |`{workshop-name}-{chart-version}.tgz`
-|The Helm chart: a Deployment, Service and Route for the site, and a Deployment for the tools pod.
+|The Helm chart: a Deployment, Service and Route for the site, a link to the site in the web console, and a Deployment for the tools pod.
 |===
 
 You need `oc` and `helm` on your workstation, and a user who can create a project.
 The tools image has both, if you'd rather run the steps from a pod.
+
+The link in the web console is a `ConsoleLink`, which is cluster-scoped: installing it takes `cluster-admin`, or a user allowed to create that kind.
+Without that, add `--set consoleLink.enabled=false` to the install and hand out the Route's address instead.
 
 === Deploy on a Connected Cluster
 
@@ -52,6 +55,8 @@ oc get route workshop-{workshop-name} \
   --namespace workshop \
   --output jsonpath='{.spec.host}{"\n"}'
 ----
+
+Attendees don't need the address: the web console's application launcher (the grid icon in the masthead) now lists the workshop under *Workshops*.
 
 The chart's notes, printed after the install, repeat these steps.
 To leave out the tools pod, add `--set tools.enabled=false` to the install.
@@ -125,6 +130,8 @@ Any web server can serve that folder as it is.
 === Check the Deployment
 
 * The site opens at the Route's address, on the Workshop Home page.
+* The web console's application launcher lists the workshop under *Workshops*, and the link opens the same page.
+The console can take a minute to show a new link; reload it if it isn't there.
 * The tools pod is running:
 +
 [source,bash,subs=attributes+]

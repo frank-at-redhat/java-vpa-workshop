@@ -23,6 +23,10 @@ asciidoc:
     # with fallbacks for builds that aren't from a release.
     site-image-basename: ghcr.io/frank-at-redhat/java-vpa-workshop
     chart-version: "X.Y.Z"
+    # The link to the site that the chart adds to the web console's application
+    # launcher: its text, and an optional icon (an https or data: URL).
+    console-link-title: "Java VPA Workshop"
+    console-link-icon: https://az-icons.com/images/azure-red-hat-openshift/icon.svg
     page-pagination: true
     # tabs with the same names (such as AWS and Azure) switch together on a page
     tabs-sync-option: ''

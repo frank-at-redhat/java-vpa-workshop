@@ -3,7 +3,7 @@
 This module stands up the Red Hat build of OpenTelemetry, injects the Java
 agent into the sample app without rebuilding it, and lands JVM metrics in the
 cluster's monitoring stack.
-The point of doing this *before* VPA: a recommendation is only trustworthy if
+The point of doing this *before* VPA: a recommendation is only useful if
 you can see whether it's tracking real demand or chasing garbage collection.
 
 .Exercises on this page

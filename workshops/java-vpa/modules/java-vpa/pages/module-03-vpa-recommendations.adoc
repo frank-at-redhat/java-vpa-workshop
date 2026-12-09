@@ -34,7 +34,7 @@ rewrites `resources` to the recommendation before the pod is scheduled.
 The recommender needs history before its numbers mean anything.
 It weights recent samples more heavily, but a brand-new VPA on a brand-new pod
 gives you the controller's minimums, not a recommendation.
-Plan on 8 to 24 hours of representative traffic before trusting it on a real
+Plan on 8 to 24 hours of representative traffic before relying on it for a real
 workload.
 For the workshop we'll wait a few minutes and treat the numbers as a first
 estimate.
@@ -263,6 +263,123 @@ The VPA sizes what it observes.
 If the JVM's configuration makes it *use* more than it *needs*, VPA
 recommends the waste.
 Fix the JVM flags, then trust the recommender.
+====
+
+[#quotas-and-limit-ranges]
+== Namespace quotas and limit ranges
+
+No exercise here.
+Most namespaces that run Java already have a `ResourceQuota`, a
+`LimitRange`, or both, and VPA treats the two very differently.
+Read this before applying a recommendation in a namespace that has either.
+
+Both are enforced by the API server when a pod is created or resized, not
+by the node.
+They count what a pod *declares*, not what it uses: a namespace can be at
+100% of its memory quota while every JVM in it sits idle.
+The cgroup only ever enforces one container's own limit.
+
+[cols="1,2,2",options="header"]
+|===
+| |What it does |What VPA does with it
+
+|`LimitRange`
+|Sets a minimum and maximum request and limit for each container or pod,
+and fills in defaults for containers that declare none.
+|Respects it. When VPA applies a recommendation it keeps the request at or
+above `min` and the limit at or below `max`, and scales the other value to
+match. Defaults are filled in before VPA sees the pod, so VPA scales from
+them like any other value.
+
+|`ResourceQuota`
+|Caps the sum of requests, limits, or both, across the whole namespace.
+|Nothing. The recommender doesn't read quota, and neither does the updater.
+A recommendation can be larger than the namespace has room for.
+|===
+
+Two details about `LimitRange`:
+
+* The capping happens when the recommendation is applied.
+The `target` in the VPA's status doesn't show it, so in `Off` mode a target
+above the `LimitRange` maximum is a number no pod in that namespace could
+be given.
+* If the VPA's own `minAllowed` or `maxAllowed` disagree with the
+`LimitRange`, VPA follows its own policy and can ask for a pod the
+`LimitRange` then refuses.
+Keep `minAllowed` and `maxAllowed` inside the `LimitRange`.
+
+=== When the recommendation doesn't fit the quota
+
+[cols="1,3",options="header"]
+|===
+|`updateMode` |What happens
+
+|`Off`
+|Nothing. The recommendation is only a number, and comparing it with the
+quota is up to you.
+
+|`Initial`
+|The next pod is created at the recommended size, the quota rejects it, and
+the pod doesn't exist at all. It isn't `Pending`; the ReplicaSet reports
+`FailedCreate` and keeps trying.
+
+|`Recreate`
+|The same, but VPA evicted a running pod to get there. The service is one
+replica short until the quota is raised or the recommendation drops.
+
+|`InPlaceOrRecreate`
+|The resize is rejected and the pod keeps its old size. Nothing restarts,
+and the only trace is an event.
+|===
+
+The failure is quiet in every row.
+No pod crashes and no alert fires unless you built one; Module 5 has it.
+
+=== Reading a recommendation against a quota
+
+See what the namespace allows:
+
+[source,bash,role=execute]
+----
+oc describe quota
+----
+
+[source,bash,role=execute]
+----
+oc describe limitrange
+----
+
+The workshop project may have neither, and then both commands print
+nothing.
+Run them in a namespace you own to see real values.
+
+Then do the arithmetic the recommender doesn't:
+
+. Take the memory `target`. That is the new *request* for one pod.
+. If the quota covers `limits.memory`, work out the new limit.
+With `controlledValues: RequestsAndLimits`, VPA keeps the ratio between
+request and limit.
+The sample app requests 256 Mi with a 512 Mi limit, so a target of 524 Mi
+becomes a limit of about 1047 Mi, and it's the 1047 that counts.
+. Multiply by the replica count, and add one pod for the surge during a
+rollout.
+. Compare that with what `oc describe quota` shows as unused.
+
+A memory-only quota is the common case, and it needs one more check: which
+key it sets.
+A quota on `requests.memory` is spent by the target itself.
+A quota on `limits.memory` is spent by the scaled limit, and on a workload
+whose limit is twice its request that runs out twice as fast.
+
+[NOTE]
+====
+*Instructor:* this is the section to slow down on if the audience uses VPA
+for guidance only.
+In `Off` mode nothing here can break a workload, and the comparison above
+is the whole job: a recommendation the quota can't hold is a conversation
+about the quota or about the application, before anyone turns a mode on.
+The same sum is the only guardrail later.
+Keep `maxAllowed` times replicas, plus the surge pod, under the quota.
 ====
 
 == Clean Up

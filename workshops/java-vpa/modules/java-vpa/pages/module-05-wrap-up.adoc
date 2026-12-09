@@ -106,8 +106,10 @@ deliberately
 |Headroom above the sum of VPA `maxAllowed`, not above today's requests
 |VPA changes are ordinary admission requests. An in-place resize that
 would exceed the quota is rejected and the pod keeps its old size; a
-recreated pod that would exceed it stays `Pending`, which is worse. Size
+recreated pod that would exceed it is never created, which is worse. Size
 quota to what you'd let VPA grow to, and alert on quota usage above ~80%.
+xref:module-03-vpa-recommendations.adoc#quotas-and-limit-ranges[Module 3]
+has the detail.
 |===
 
 == What to watch in production

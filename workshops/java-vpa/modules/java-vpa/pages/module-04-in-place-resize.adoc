@@ -46,7 +46,9 @@ container's current usage is above the new limit.
 change.
 * The resize is an admission request like any other, so a namespace
 `ResourceQuota` can reject it. The pod keeps its old size and the only
-signal is an event; Module 5 covers sizing quota for VPA.
+signal is an event.
+xref:module-03-vpa-recommendations.adoc#quotas-and-limit-ranges[Module 3]
+covers quotas and limit ranges.
 
 == The heap catch
 

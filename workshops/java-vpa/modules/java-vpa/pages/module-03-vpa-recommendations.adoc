@@ -299,10 +299,26 @@ A recommendation can be larger than the namespace has room for.
 
 Two details about `LimitRange`:
 
-* The capping happens when the recommendation is applied.
-The `target` in the VPA's status doesn't show it, so in `Off` mode a target
-above the `LimitRange` maximum is a number no pod in that namespace could
-be given.
+* The `target` in the VPA's status and the size a pod actually gets can
+differ.
+The recommender writes the target, and it looks only at `minAllowed` and
+`maxAllowed`.
+The `LimitRange` is checked later, when VPA puts the recommendation on a
+pod, and the value is trimmed to fit at that point.
++
+image::vpa-limitrange.svg[The recommender writes the target to the VPA status. In Off mode it stops there. In any other mode the target is trimmed to fit the LimitRange when it is applied to a pod.,width=100%]
++
+Say the `LimitRange` allows a memory limit of at most 1 Gi, and the app
+requests 256 Mi with a 512 Mi limit.
+A target of 800 Mi would mean a 1600 Mi limit, so VPA sets the limit to
+1 Gi and the request to about 512 Mi.
+The status still says 800 Mi.
++
+In `Off` mode nothing is applied, so the untrimmed 800 Mi is the only
+number you see.
+Copy it into the Deployment by hand at the same ratio and the `LimitRange`
+rejects the pod.
+Check the target against the `LimitRange` yourself before using it.
 * If the VPA's own `minAllowed` or `maxAllowed` disagree with the
 `LimitRange`, VPA follows its own policy and can ask for a pod the
 `LimitRange` then refuses.
